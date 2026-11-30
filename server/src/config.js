@@ -12,6 +12,7 @@ export const config = {
   jwtSecret: e.JWT_SECRET || 'dev-secret',
   geminiKey: e.GEMINI_API_KEY || '',
   geminiModel: e.GEMINI_MODEL || 'gemini-2.5-flash',
+  databaseUrl: e.DATABASE_URL || '',
   mongoHost: e.MONGO_HOST || '',
   mongoUri:
     e.MONGODB_URI ||
@@ -20,3 +21,6 @@ export const config = {
 
 export const mongoConfigured = () =>
   Boolean(e.MONGODB_URI) || (e.MONGO_HOST && !e.MONGO_HOST.startsWith('REPLACE'));
+
+// Postgres (Supabase). Rejects a missing URL or the untouched "[YOUR-DATABASE-PASSWORD]" placeholder.
+export const dbConfigured = () => Boolean(e.DATABASE_URL) && !/YOUR-DATABASE-PASSWORD/i.test(e.DATABASE_URL);
