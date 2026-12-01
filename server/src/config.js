@@ -19,6 +19,10 @@ export const config = {
   geminiFallbackModels: (e.GEMINI_FALLBACK_MODELS || 'gemini-3.6-flash,gemini-3.5-flash-lite')
     .split(',').map((m) => m.trim()).filter(Boolean),
   geminiRetryDelayMs: Number(e.GEMINI_RETRY_DELAY_MS) || 700,
+  // Embeddings. The vector(768) column in db/schema.sql must match embeddingDims. Vectors made by
+  // different models (or sizes) are NOT comparable, so there is deliberately no fallback model here.
+  embeddingModel: e.EMBEDDING_MODEL || 'gemini-embedding-001',
+  embeddingDims: Number(e.EMBEDDING_DIMS) || 768,
 };
 
 // Postgres (Supabase). Two ways to configure (DATABASE_URL wins if both are set):
