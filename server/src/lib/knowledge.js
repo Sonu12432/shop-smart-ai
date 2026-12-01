@@ -1,4 +1,4 @@
-import { KnowledgeDoc } from '../models.js';
+import { query } from '../db.js';
 import { gemini, geminiEnabled } from './gemini.js';
 
 const STOP = new Set('a an the is are was were be can could i my me we you your do does did to of for in on at by with and or if it this that what when how which will would after before from as about'.split(' '));
@@ -8,7 +8,8 @@ const tokens = (s) => String(s).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split
 // Lexical retrieval over policy sections. (Swap for embeddings + a vector index to scale up.)
 async function retrieve(question, k = 3) {
   const q = tokens(question);
-  const chunks = await KnowledgeDoc.find().lean();
+  // `content as text` keeps the field name the scoring code below already uses.
+  const { rows: chunks } = await query('select document, section, version, category, content as text from knowledge_chunks');
   return chunks
     .map((c) => {
       const head = new Set(tokens(`${c.document} ${c.section} ${c.category}`));
