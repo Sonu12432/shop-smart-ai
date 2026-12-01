@@ -1,6 +1,7 @@
-import { Product } from '../models.js';
+import { query } from '../db.js';
 import { gemini, geminiEnabled } from './gemini.js';
-import { buildFilter } from './query.js';
+import { buildWhere, buildOrderBy } from './query.js';
+import { PRODUCT_COLS } from './productColumns.js';
 
 const SORT_KEYS = ['relevance', 'price_asc', 'price_desc', 'rating_desc'];
 
@@ -8,20 +9,17 @@ const SORT_KEYS = ['relevance', 'price_asc', 'price_desc', 'rating_desc'];
 let vocabCache = { at: 0, value: null };
 async function getVocab() {
   if (vocabCache.value && Date.now() - vocabCache.at < 60_000) return vocabCache.value;
-  const rows = await Product.find({}, 'category subCategory brand tags').lean();
-  const pairs = new Map();
-  const brands = new Set();
-  const tags = new Set();
-  for (const r of rows) {
-    if (!pairs.has(r.category)) pairs.set(r.category, new Set());
-    pairs.get(r.category).add(r.subCategory);
-    brands.add(r.brand);
-    (r.tags || []).forEach((t) => tags.add(t));
-  }
+  // Let the database do the de-duplication instead of looping over every product in JS.
+  const [cats, brands, tags] = await Promise.all([
+    query(`select category, array_agg(distinct sub_category order by sub_category) as subs
+           from products group by category order by category`),
+    query('select array_agg(distinct brand order by brand) as v from products'),
+    query('select array_agg(distinct t order by t) as v from products, unnest(tags) as t'),
+  ]);
   const value = {
-    categories: [...pairs].map(([c, s]) => ({ category: c, subCategories: [...s] })),
-    brands: [...brands],
-    tags: [...tags],
+    categories: cats.rows.map((r) => ({ category: r.category, subCategories: r.subs })),
+    brands: brands.rows[0].v ?? [],
+    tags: tags.rows[0].v ?? [],
   };
   vocabCache = { at: Date.now(), value };
   return value;
@@ -144,42 +142,57 @@ export function heuristicParse(message, vocab, prev) {
   return r;
 }
 
-// ---------- 2) filter + sort against MongoDB ----------
-const overlap = (a = [], b = []) => a.filter((x) => b.includes(x)).length;
+// ---------- 2) filter + sort + rank in PostgreSQL ----------
+// Relevance score (same formula as before, now computed by the database so that only the top 24
+// rows travel to Node instead of every match):
+//   3 x matching tags + 2 x keyword hits + rating + (in stock ? +1 : -3) + (preferred brand ? +2 : 0)
+// n, n+1, n+2 are the parameter numbers for: tags, keywords, preferred brands (lower-cased).
+const scoreSql = (n) => `(
+    3 * cardinality(array(select unnest(tags) intersect select unnest($${n}::text[])))
+  + 2 * (select count(*) from unnest($${n + 1}::text[]) as k
+         where strpos(lower(name || ' ' || description), lower(k)) > 0)
+  + rating
+  + case when stock > 0 then 1 else -3 end
+  + case when lower(brand) = any($${n + 2}::text[]) then 2 else 0 end
+)`;
 
 async function runSearch(req) {
-  let f = { ...req };
+  const f = { ...req };
   const dropped = [];
   // Free-text keywords only act as a hard filter when no category was identified.
   const hardQ = !f.category && !f.subCategory && f.keywords.length ? { q: f.keywords.join(' ') } : {};
-  const find = () => Product.find(buildFilter({ ...f, ...hardQ })).lean();
-  let docs = await find();
-  for (const key of ['brands', 'minRamGB', 'minStorageGB', 'minRating', 'subCategory']) {
-    if (docs.length) break;
+  const preferredBrands = req.brands.map((b) => b.toLowerCase());
+  // An explicit sort ("cheapest") overrides relevance. Both are fixed strings, never user input.
+  const orderBy = req.sortBy === 'relevance' ? 'score desc, rating desc, product_id' : buildOrderBy(req.sortBy);
+
+  const find = async () => {
+    const { where, values } = buildWhere({ ...f, ...hardQ });
+    const n = values.length;
+    const { rows } = await query(
+      `select ${PRODUCT_COLS}, count(*) over () as total      -- total = ALL matches, before LIMIT
+       from (select *, ${scoreSql(n + 1)} as score from products ${where}) s
+       order by ${orderBy}
+       limit 24`,
+      [...values, f.tags, f.keywords, preferredBrands]
+    );
+    return rows;
+  };
+
+  let rows = await find();
+  // Nothing matched: loosen the soft requirements one at a time. Never the budget, the category or
+  // the product type (subCategory): "a laptop under $300" must not quietly turn into phones.
+  for (const key of ['brands', 'minRamGB', 'minStorageGB', 'minRating']) {
+    if (rows.length) break;
     const v = f[key];
     if (Array.isArray(v) ? v.length : v) {
       f[key] = Array.isArray(v) ? [] : null;
       dropped.push(key);
-      docs = await find();
+      rows = await find();
     }
   }
-
-  const kw = f.keywords.map((k) => k.toLowerCase());
-  const score = (p) =>
-    3 * overlap(p.tags, f.tags) +
-    2 * kw.filter((k) => `${p.name} ${p.description}`.toLowerCase().includes(k)).length +
-    p.rating +
-    (p.stock > 0 ? 1 : -3) +
-    (req.brands.includes(p.brand) ? 2 : 0);
-
-  const sorters = {
-    price_asc: (a, b) => a.price - b.price || b.rating - a.rating,
-    price_desc: (a, b) => b.price - a.price || b.rating - a.rating,
-    rating_desc: (a, b) => b.rating - a.rating || b.reviews - a.reviews,
-    relevance: (a, b) => score(b) - score(a),
-  };
-  docs.sort(sorters[req.sortBy] || sorters.relevance);
-  return { docs: docs.slice(0, 24), total: docs.length, dropped, applied: f };
+  const total = rows[0]?.total ?? 0;
+  const docs = rows.map(({ total: _t, ...product }) => product);
+  return { docs, total, dropped, applied: f };
 }
 
 // ---------- 3) explain the picks ----------
