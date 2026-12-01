@@ -1,26 +1,46 @@
-import 'dotenv/config';
-import dns from 'node:dns';
+import "dotenv/config";
+import dns from "node:dns";
 
-// Atlas "mongodb+srv" needs a DNS SRV lookup; some networks refuse it, so use public DNS.
-dns.setServers((process.env.DNS_SERVERS || '8.8.8.8,1.1.1.1').split(',').map((s) => s.trim()));
+// Some networks' DNS servers refuse lookups; public DNS avoids that (override with DNS_SERVERS).
+dns.setServers(
+  (process.env.DNS_SERVERS || "8.8.8.8,1.1.1.1")
+    .split(",")
+    .map((s) => s.trim()),
+);
 
 const e = process.env;
-const enc = encodeURIComponent;
+
+if (!e.JWT_SECRET) {
+  console.warn(
+    "⚠ JWT_SECRET is not set - using an insecure default. Set a long random value (always in production).",
+  );
+}
 
 export const config = {
   port: Number(e.PORT) || 5000,
-  jwtSecret: e.JWT_SECRET || 'dev-secret',
-  geminiKey: e.GEMINI_API_KEY || '',
-  geminiModel: e.GEMINI_MODEL || 'gemini-2.5-flash',
-  databaseUrl: e.DATABASE_URL || '',
-  mongoHost: e.MONGO_HOST || '',
-  mongoUri:
-    e.MONGODB_URI ||
-    `mongodb+srv://${enc(e.MONGO_USER || '')}:${enc(e.MONGO_PASSWORD || '')}@${e.MONGO_HOST}/${e.MONGO_DB || 'shopsmart'}?retryWrites=true&w=majority&appName=ShopSmartAI`,
+  jwtSecret: e.JWT_SECRET || "dev-secret",
+  geminiKey: e.GEMINI_API_KEY || "",
+  geminiModel: e.GEMINI_MODEL || "gemini-2.5-flash",
 };
 
-export const mongoConfigured = () =>
-  Boolean(e.MONGODB_URI) || (e.MONGO_HOST && !e.MONGO_HOST.startsWith('REPLACE'));
+// Postgres (Supabase). Two ways to configure (DATABASE_URL wins if both are set):
+//   1) DATABASE_URL=postgresql://user:password@host:5432/db   (password must be URL-encoded)
+//   2) DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME      (no encoding needed)
+const PLACEHOLDER = /YOUR-DATABASE-PASSWORD|YOUR_PASSWORD|REPLACE/i;
 
-// Postgres (Supabase). Rejects a missing URL or the untouched "[YOUR-DATABASE-PASSWORD]" placeholder.
-export const dbConfigured = () => Boolean(e.DATABASE_URL) && !/YOUR-DATABASE-PASSWORD/i.test(e.DATABASE_URL);
+export const dbSettings = () =>
+  e.DATABASE_URL
+    ? { connectionString: e.DATABASE_URL }
+    : {
+        host: e.DB_HOST,
+        port: Number(e.DB_PORT) || 5432,
+        user: e.DB_USER,
+        password: e.DB_PASSWORD,
+        database: e.DB_NAME || "postgres",
+      };
+
+export const dbConfigured = () =>
+  e.DATABASE_URL
+    ? !PLACEHOLDER.test(e.DATABASE_URL)
+    : Boolean(e.DB_HOST && e.DB_USER && e.DB_PASSWORD) &&
+      !PLACEHOLDER.test(e.DB_PASSWORD);

@@ -1,9 +1,9 @@
 // Quick connectivity test:  npm run db:check   (run from the server folder)
-import { config, dbConfigured } from '../src/config.js';
+import { dbConfigured } from '../src/config.js';
 import { pool, checkConnection } from '../src/db.js';
 
 if (!dbConfigured()) {
-  console.error('✖ DATABASE_URL is missing or still contains [YOUR-DATABASE-PASSWORD]. Edit server/.env.');
+  console.error('✖ Database settings are missing or still contain a placeholder. Set DB_HOST, DB_USER, DB_PASSWORD (or DATABASE_URL) in server/.env.');
   process.exit(1);
 }
 try {
@@ -15,7 +15,7 @@ try {
   if (info.tables < 8) console.warn(`⚠ Only ${info.tables} tables found (expected 8) - run server/db/schema.sql.`);
 } catch (err) {
   console.error('✖ Could not connect:', err.message);
-  console.error('  Check the password (URL-encode special characters), and use the Session pooler string.');
+  console.error('  Check DB_HOST / DB_USER / DB_PASSWORD (use the Session pooler details from Supabase).');
   process.exitCode = 1;
 } finally {
   await pool.end();

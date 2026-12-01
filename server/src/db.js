@@ -1,19 +1,20 @@
 import pg from 'pg';
-import { config } from './config.js';
+import { dbSettings } from './config.js';
 
 // node-pg returns Postgres `numeric` (price, rating, total) and `bigint` (count(*)) as strings,
 // to avoid precision loss. Our values are small, so convert them to real JS numbers.
 pg.types.setTypeParser(1700, (v) => (v === null ? null : parseFloat(v)));
 pg.types.setTypeParser(20, (v) => (v === null ? null : parseInt(v, 10)));
 
-const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(config.databaseUrl);
+const settings = dbSettings();
+const isLocal = /(^|@)(localhost|127\.0\.0\.1)([:/]|$)/.test(settings.host || settings.connectionString || '');
 
 export const pool = new pg.Pool({
-  connectionString: config.databaseUrl,
+  ...settings,
   // Supabase requires TLS. (rejectUnauthorized:false skips certificate-chain checks; fine for a
   // demo, but production should pin Supabase's CA certificate instead.)
   ssl: isLocal ? false : { rejectUnauthorized: false },
-  max: 10,                        // connections kept open; the session pooler allows plenty for a demo
+  max: 10,                        // connections kept open
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
 });
@@ -29,16 +30,23 @@ export const query = (text, params) => pool.query(text, params);
 /** Run several queries atomically: all succeed (commit) or none do (rollback). */
 export async function withTransaction(fn) {
   const client = await pool.connect();
+  // If the network drops mid-transaction, node-pg emits 'error' on THIS checked-out client
+  // (pool.on('error') only covers idle clients). With no listener, Node crashes with
+  // "Unhandled 'error' event". The listener turns it into a normal, catchable failure.
+  const onError = (err) => console.error('[pg] connection lost during transaction:', err.message);
+  client.on('error', onError);
+  let broken = false;
   try {
     await client.query('begin');
     const result = await fn(client);
     await client.query('commit');
     return result;
   } catch (err) {
-    await client.query('rollback').catch(() => {});
+    try { await client.query('rollback'); } catch { broken = true; } // dead connection: discard it
     throw err;
   } finally {
-    client.release();
+    client.removeListener('error', onError);
+    client.release(broken);
   }
 }
 
