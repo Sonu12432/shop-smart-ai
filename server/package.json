@@ -9,7 +9,8 @@
     "seed": "node src/seed/run.js",
     "db:check": "node db/check.js",
     "test": "node --test",
-    "embed": "node src/seed/embed.js"
+    "embed": "node src/seed/embed.js",
+    "eval": "node eval/retrieval.eval.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
