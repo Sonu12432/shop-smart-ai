@@ -23,6 +23,10 @@ export const config = {
   // different models (or sizes) are NOT comparable, so there is deliberately no fallback model here.
   embeddingModel: e.EMBEDDING_MODEL || 'gemini-embedding-001',
   embeddingDims: Number(e.EMBEDDING_DIMS) || 768,
+  // Hybrid search ignores a section whose embedding is farther than this (cosine distance 0 = same,
+  // 1 = unrelated) unless the keywords also matched it. A starting value: calibrate it with the
+  // evaluation (Task 12) once real embeddings exist.
+  ragMaxDistance: Number(e.RAG_MAX_DISTANCE) || 0.7,
 };
 
 // Postgres (Supabase). Two ways to configure (DATABASE_URL wins if both are set):
