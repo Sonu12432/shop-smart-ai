@@ -1,4 +1,20 @@
-node_modules
-dist
+# dependencies
+node_modules/
+
+# build output
+dist/
+
+# environment files: ignore the real ones, keep the template
 .env
+.env.*
+!.env.example
+
+# logs
 *.log
+npm-debug.log*
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

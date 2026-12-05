@@ -8,7 +8,11 @@
     "seed": "npm run seed --prefix server",
     "dev": "concurrently -n API,WEB -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
     "build": "npm run build --prefix client",
-    "start": "npm start --prefix server"
+    "start": "npm start --prefix server",
+    "db:check": "npm run db:check --prefix server",
+    "embed": "npm run embed --prefix server",
+    "eval": "npm run eval --prefix server",
+    "test": "npm test --prefix server"
   },
   "devDependencies": {
     "concurrently": "^9.0.0"
