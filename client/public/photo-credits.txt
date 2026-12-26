@@ -1,0 +1,4 @@
+ShopSmart AI - photo credits
+
+No product photos have been added yet, so there is nothing to credit.
+This file is replaced when `node make-images.mjs` is run in client/.
